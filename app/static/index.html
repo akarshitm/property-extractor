@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Property Extractor Dashboard</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+body{font-family:Segoe UI,Arial,sans-serif;margin:0;background:#f4f6f9;color:#1d2733}
+header{background:#1f3a5f;color:#fff;padding:14px 24px}
+main{max-width:1050px;margin:20px auto;padding:0 16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.card{background:#fff;border-radius:8px;padding:14px;box-shadow:0 1px 3px #0001}
+.card b{display:block;font-size:22px;color:#2f6db5}
+.panel{background:#fff;border-radius:8px;padding:16px;margin-top:14px;box-shadow:0 1px 3px #0001}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:760px){.row{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #e3e8ee;padding:6px 8px;text-align:left}
+button{background:#2f6db5;color:#fff;border:0;border-radius:5px;padding:8px 14px;cursor:pointer}
+.rvitem{border-top:1px solid #e3e8ee;padding:10px 0;font-size:14px}.rvitem input{width:110px;margin:2px 6px 2px 0;padding:3px}
+.rvitem .why{color:#9a6a00;font-size:13px}.rvitem .q{color:#555;font-size:13px;font-style:italic}
+button.sec{background:#fff;color:#2f6db5;border:1px solid #2f6db5}button.bad{background:#b3261e}
+#msg{margin-top:8px;font-size:14px}.err{color:#b3261e}.ok{color:#1b7a3d}
+</style></head><body>
+<header><h2 style="margin:0">Property Brochure Extractor</h2></header>
+<main>
+<div class="panel"><b>Upload a property brochure (PDF)</b><br><br>
+<input type="file" id="f" accept="application/pdf"> <button onclick="up()">Extract</button>
+<div id="msg"></div></div>
+<div class="panel" id="rv" style="display:none;border-left:4px solid #e0a100"><b>Needs review</b> <span style="color:#666;font-size:13px">(held back from the totals until a person checks them)</span><div id="rvlist"></div></div>
+<div class="cards" style="margin-top:14px" id="cards"></div>
+<div class="row">
+<div class="panel"><b>Average price by suburb</b><canvas id="c1"></canvas></div>
+<div class="panel"><b>Uploads per day</b><canvas id="c2"></canvas></div></div>
+<div class="panel"><b>Properties</b><table id="t"></table></div>
+</main>
+<script>
+let ch1,ch2;
+const money=n=>'$'+Number(n||0).toLocaleString('en-AU');
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function up(){
+  const f=document.getElementById('f').files[0],m=document.getElementById('msg');
+  if(!f){m.textContent='Choose a PDF first';return}
+  m.className='';m.textContent='Extracting...';
+  const fd=new FormData();fd.append('file',f);
+  const r=await fetch('/api/upload',{method:'POST',body:fd});
+  const j=await r.json();
+  if(r.ok){m.className='ok';m.textContent=(j.status==='needs_review'?'Held for review ('+j.review_reason+'): ':'Saved: ')+j.property.address}
+  else{m.className='err';m.textContent=j.detail||'Failed'}
+  load();
+}
+async function resolve(id,ok){
+  const m=document.getElementById('msg');
+  let r;
+  if(ok){
+    const g=k=>document.getElementById(k+id).value;
+    const body={suburb:g('s'),price_aud:parseInt(g('p'))||null};
+    if(g('b')!=='')body.bedrooms=parseInt(g('b'));
+    r=await fetch('/api/review/'+id+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  } else r=await fetch('/api/review/'+id+'/reject',{method:'POST'});
+  const j=await r.json();
+  m.className=r.ok?'ok':'err';m.textContent=r.ok?('Marked '+j.status):(j.detail||'Failed');
+  load();
+}
+async function load(){
+  const s=await (await fetch('/api/stats')).json(),k=s.kpi;
+  document.getElementById('cards').innerHTML=
+   [['Properties',k.properties],['Avg price',money(k.avg_price)],['Avg cashback',money(k.avg_cashback)],['Documents',k.documents],['Failed',k.failed],['Pending review',k.pending_review]]
+   .map(([a,b])=>`<div class="card">${a}<b>${esc(b)}</b></div>`).join('');
+  ch1&&ch1.destroy();ch2&&ch2.destroy();
+  ch1=new Chart(c1,{type:'bar',data:{labels:s.by_suburb.map(x=>x.suburb),datasets:[{label:'Avg price (AUD)',data:s.by_suburb.map(x=>x.avg_price),backgroundColor:'#2f6db5'}]}});
+  ch2=new Chart(c2,{type:'line',data:{labels:s.per_day.map(x=>x.day),datasets:[{label:'Uploads',data:s.per_day.map(x=>x.uploads),borderColor:'#1f3a5f'}]}});
+  const rv=await (await fetch('/api/review')).json();
+  document.getElementById('rv').style.display=rv.length?'block':'none';
+  document.getElementById('rvlist').innerHTML=rv.map(x=>`<div class="rvitem" id="rv${x.id}">
+    <b>${esc(x.address)}</b>, ${esc(x.suburb)} <span class="why">Reason: ${esc(x.review_reason)}</span><br>
+    <span class="q">"${esc(x.source_quote)}"</span><br>
+    Price <input id="p${x.id}" type="number" value="${esc(x.price_aud)}">
+    Beds <input id="b${x.id}" type="number" value="${esc(x.bedrooms)}" style="width:60px">
+    Suburb <input id="s${x.id}" value="${esc(x.suburb)}">
+    <button onclick="resolve(${x.id},true)">Approve</button>
+    <button class="bad" onclick="resolve(${x.id},false)">Reject</button></div>`).join('');
+  const p=await (await fetch('/api/properties')).json();
+  document.getElementById('t').innerHTML='<tr><th>Address</th><th>Suburb</th><th>Price</th><th>Beds</th><th>Cashback</th><th>Conf.</th></tr>'+
+   p.map(x=>`<tr><td>${esc(x.address)}</td><td>${esc(x.suburb)}</td><td>${money(x.price_aud)}</td><td>${esc(x.bedrooms)}</td><td>${money(x.cashback_aud)}</td><td>${esc(x.confidence)}</td></tr>`).join('');
+}
+load();
+</script></body></html>
