@@ -129,3 +129,25 @@ def list_properties():
     with get_conn() as c:
         return [dict(r) for r in c.execute(
             "SELECT * FROM properties WHERE review_status='approved' ORDER BY updated_at DESC")]
+
+
+def delete_property(prop_id: int) -> bool:
+    """Remove a property and the document record it came from."""
+    with get_conn() as c:
+        row = c.execute("SELECT document_id FROM properties WHERE id=?", (prop_id,)).fetchone()
+        if not row:
+            return False
+        c.execute("DELETE FROM properties WHERE id=?", (prop_id,))
+        if row["document_id"] is not None:
+            c.execute("DELETE FROM documents WHERE id=? AND id NOT IN (SELECT document_id FROM properties WHERE document_id IS NOT NULL)",
+                      (row["document_id"],))
+        return True
+
+
+def clear_all() -> int:
+    """Delete every property and document. Returns how many properties were removed."""
+    with get_conn() as c:
+        n = c.execute("SELECT COUNT(*) FROM properties").fetchone()[0]
+        c.execute("DELETE FROM properties")
+        c.execute("DELETE FROM documents")
+        return n

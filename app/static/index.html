@@ -28,7 +28,7 @@ button.sec{background:#fff;color:#2f6db5;border:1px solid #2f6db5}button.bad{bac
 <div class="row">
 <div class="panel"><b>Average price by suburb</b><canvas id="c1"></canvas></div>
 <div class="panel"><b>Uploads per day</b><canvas id="c2"></canvas></div></div>
-<div class="panel"><b>Properties</b><table id="t"></table></div>
+<div class="panel"><b>Properties</b> <button class="sec" style="float:right" onclick="clearAll()">Clear all</button><table id="t"></table></div>
 </main>
 <script>
 let ch1,ch2;
@@ -58,6 +58,18 @@ async function resolve(id,ok){
   m.className=r.ok?'ok':'err';m.textContent=r.ok?('Marked '+j.status):(j.detail||'Failed');
   load();
 }
+async function removeOne(id){
+  if(!confirm('Remove this property?'))return;
+  const r=await fetch('/api/properties/'+id,{method:'DELETE'});
+  const m=document.getElementById('msg');m.className=r.ok?'ok':'err';m.textContent=r.ok?'Removed':'Could not remove';
+  load();
+}
+async function clearAll(){
+  if(!confirm('Delete ALL properties and upload history? This cannot be undone.'))return;
+  const r=await fetch('/api/properties',{method:'DELETE'});const j=await r.json();
+  const m=document.getElementById('msg');m.className='ok';m.textContent='Cleared '+j.removed+' properties';
+  load();
+}
 async function load(){
   const s=await (await fetch('/api/stats')).json(),k=s.kpi;
   document.getElementById('cards').innerHTML=
@@ -77,8 +89,8 @@ async function load(){
     <button onclick="resolve(${x.id},true)">Approve</button>
     <button class="bad" onclick="resolve(${x.id},false)">Reject</button></div>`).join('');
   const p=await (await fetch('/api/properties')).json();
-  document.getElementById('t').innerHTML='<tr><th>Address</th><th>Suburb</th><th>Price</th><th>Beds</th><th>Cashback</th><th>Conf.</th></tr>'+
-   p.map(x=>`<tr><td>${esc(x.address)}</td><td>${esc(x.suburb)}</td><td>${money(x.price_aud)}</td><td>${esc(x.bedrooms)}</td><td>${money(x.cashback_aud)}</td><td>${esc(x.confidence)}</td></tr>`).join('');
+  document.getElementById('t').innerHTML='<tr><th>Address</th><th>Suburb</th><th>Price</th><th>Beds</th><th>Cashback</th><th>Conf.</th><th></th></tr>'+
+   p.map(x=>`<tr><td>${esc(x.address)}</td><td>${esc(x.suburb)}</td><td>${money(x.price_aud)}</td><td>${esc(x.bedrooms)}</td><td>${money(x.cashback_aud)}</td><td>${esc(x.confidence)}</td><td><button class="sec" onclick="removeOne(${x.id})">Remove</button></td></tr>`).join('');
 }
 load();
 </script></body></html>

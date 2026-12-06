@@ -117,6 +117,18 @@ def properties():
     return db.list_properties()
 
 
+@app.delete("/api/properties/{prop_id}")
+def remove_property(prop_id: int):
+    if not db.delete_property(prop_id):
+        raise HTTPException(404, "No property with that id")
+    return {"status": "deleted"}
+
+
+@app.delete("/api/properties")
+def remove_all():
+    return {"status": "cleared", "removed": db.clear_all()}
+
+
 @app.get("/api/review")
 def review_queue():
     return db.list_pending()
