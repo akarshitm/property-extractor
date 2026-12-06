@@ -68,7 +68,6 @@ class ReviewEdit(BaseModel):
     bedrooms: Optional[int] = None
     bathrooms: Optional[int] = None
     completion_date: Optional[str] = None
-    cashback_aud: Optional[int] = None
 
 
 @app.on_event("startup")
@@ -142,8 +141,6 @@ def approve(prop_id: int, edits: ReviewEdit = ReviewEdit()):
     for f in ("bedrooms", "bathrooms"):
         if f in changes and not 0 <= changes[f] <= 10:
             raise HTTPException(422, f"{f} must be between 0 and 10")
-    if changes.get("cashback_aud", 0) < 0:
-        raise HTTPException(422, "cashback_aud cannot be negative")
     if not db.resolve_review(prop_id, True, changes):
         raise HTTPException(404, "No pending item with that id")
     return {"status": "approved"}
@@ -154,6 +151,37 @@ def reject(prop_id: int):
     if not db.resolve_review(prop_id, False):
         raise HTTPException(404, "No pending item with that id")
     return {"status": "rejected"}
+
+
+class RuleIn(BaseModel):
+    developer: str
+    commission_pct: float
+    buyer_share_pct: float
+
+
+@app.get("/api/rules")
+def get_rules():
+    return db.list_rules()
+
+
+@app.put("/api/rules")
+def put_rule(rule: RuleIn):
+    name = rule.developer.strip()
+    if not name or len(name) > 100:
+        raise HTTPException(422, "developer name is required (max 100 characters)")
+    if not 0 <= rule.commission_pct <= 20:
+        raise HTTPException(422, "commission_pct must be between 0 and 20")
+    if not 0 <= rule.buyer_share_pct <= 100:
+        raise HTTPException(422, "buyer_share_pct must be between 0 and 100")
+    db.upsert_rule(name, rule.commission_pct, rule.buyer_share_pct)
+    return {"status": "saved"}
+
+
+@app.delete("/api/rules/{rule_id}")
+def remove_rule(rule_id: int):
+    if not db.delete_rule(rule_id):
+        raise HTTPException(404, "No such rule (the default rule cannot be deleted)")
+    return {"status": "deleted"}
 
 
 @app.get("/api/stats")

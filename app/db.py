@@ -29,7 +29,15 @@ CREATE TABLE IF NOT EXISTS properties (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_properties_suburb ON properties(suburb);
+CREATE TABLE IF NOT EXISTS commission_rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  developer TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  commission_pct REAL NOT NULL,      -- % of price the developer pays the agency (sample values)
+  buyer_share_pct REAL NOT NULL      -- % of that commission passed to the buyer
+);
 """
+
+DEFAULT_RULE = "(default)"   # used for any developer without its own rule
 
 # Columns added after the first version; applied to existing databases too.
 MIGRATIONS = {
@@ -38,8 +46,7 @@ MIGRATIONS = {
     "reviewed_at": "TEXT",
 }
 
-EDITABLE = {"address", "suburb", "developer", "price_aud", "bedrooms", "bathrooms",
-            "completion_date", "cashback_aud"}
+EDITABLE = {"address", "suburb", "developer", "price_aud", "bedrooms", "bathrooms", "completion_date"}
 
 
 def get_conn():
@@ -57,6 +64,8 @@ def init_db():
             if col not in existing:
                 c.execute(f"ALTER TABLE properties ADD COLUMN {col} {ddl}")
         c.execute("CREATE INDEX IF NOT EXISTS idx_properties_review ON properties(review_status)")
+        c.execute("INSERT OR IGNORE INTO commission_rules(developer,commission_pct,buyer_share_pct) VALUES (?,4,50)", (DEFAULT_RULE,))
+    recompute_cashback()
 
 
 def uploads_today() -> int:
@@ -75,18 +84,19 @@ def upsert_property(p: dict, document_id: int, review_status: str = "approved", 
     with get_conn() as c:
         c.execute(
             """INSERT INTO properties(address,suburb,developer,price_aud,bedrooms,bathrooms,
-                   completion_date,cashback_aud,confidence,source_quote,document_id,review_status,review_reason)
+                   completion_date,confidence,source_quote,document_id,review_status,review_reason)
                VALUES (:address,:suburb,:developer,:price_aud,:bedrooms,:bathrooms,
-                   :completion_date,:cashback_aud,:confidence,:source_quote,:document_id,:review_status,:review_reason)
+                   :completion_date,:confidence,:source_quote,:document_id,:review_status,:review_reason)
                ON CONFLICT(address) DO UPDATE SET
                    suburb=excluded.suburb, developer=excluded.developer, price_aud=excluded.price_aud,
                    bedrooms=excluded.bedrooms, bathrooms=excluded.bathrooms,
-                   completion_date=excluded.completion_date, cashback_aud=excluded.cashback_aud,
+                   completion_date=excluded.completion_date,
                    confidence=excluded.confidence, source_quote=excluded.source_quote,
                    document_id=excluded.document_id, review_status=excluded.review_status,
                    review_reason=excluded.review_reason, reviewed_at=NULL, updated_at=datetime('now')""",
             {**p, "document_id": document_id, "review_status": review_status, "review_reason": review_reason},
         )
+    recompute_cashback()
 
 
 def list_pending():
@@ -104,7 +114,10 @@ def resolve_review(prop_id: int, approve: bool, edits: dict | None = None) -> bo
         cur = c.execute(
             f"UPDATE properties SET {', '.join(sets)} WHERE id=:id AND review_status='pending'",
             {**edits, "status": "approved" if approve else "rejected", "id": prop_id})
-        return cur.rowcount == 1
+        done = cur.rowcount == 1
+    if done:
+        recompute_cashback()
+    return done
 
 
 def stats() -> dict:
@@ -151,3 +164,47 @@ def clear_all() -> int:
         c.execute("DELETE FROM properties")
         c.execute("DELETE FROM documents")
         return n
+
+
+# ---- commission rules and estimated cashback ----------------------------------------
+# estimated cashback = price x commission % x buyer share %   (calculated in code, never by the AI)
+
+def estimate_cashback(price_aud: int, commission_pct: float, buyer_share_pct: float) -> int:
+    return int(round(price_aud * (commission_pct / 100) * (buyer_share_pct / 100)))
+
+
+def recompute_cashback():
+    """Recalculate every property's estimated cashback from the current rules."""
+    with get_conn() as c:
+        rules = {r["developer"].lower(): r for r in c.execute("SELECT * FROM commission_rules")}
+        default = rules.get(DEFAULT_RULE.lower())
+        if default is None:
+            return
+        for row in c.execute("SELECT id, developer, price_aud FROM properties").fetchall():
+            rule = rules.get((row["developer"] or "").strip().lower(), default)
+            est = estimate_cashback(row["price_aud"], rule["commission_pct"], rule["buyer_share_pct"])
+            c.execute("UPDATE properties SET cashback_aud=? WHERE id=?", (est, row["id"]))
+
+
+def list_rules():
+    with get_conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT * FROM commission_rules ORDER BY (developer=?) DESC, developer", (DEFAULT_RULE,))]
+
+
+def upsert_rule(developer: str, commission_pct: float, buyer_share_pct: float):
+    with get_conn() as c:
+        c.execute("""INSERT INTO commission_rules(developer,commission_pct,buyer_share_pct) VALUES (?,?,?)
+                     ON CONFLICT(developer) DO UPDATE SET commission_pct=excluded.commission_pct,
+                                                          buyer_share_pct=excluded.buyer_share_pct""",
+                  (developer.strip(), commission_pct, buyer_share_pct))
+    recompute_cashback()
+
+
+def delete_rule(rule_id: int) -> bool:
+    with get_conn() as c:
+        cur = c.execute("DELETE FROM commission_rules WHERE id=? AND developer<>?", (rule_id, DEFAULT_RULE))
+        done = cur.rowcount == 1
+    if done:
+        recompute_cashback()
+    return done

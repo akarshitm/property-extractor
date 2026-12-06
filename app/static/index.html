@@ -28,6 +28,9 @@ button.sec{background:#fff;color:#2f6db5;border:1px solid #2f6db5}button.bad{bac
 <div class="row">
 <div class="panel"><b>Average price by suburb</b><canvas id="c1"></canvas></div>
 <div class="panel"><b>Uploads per day</b><canvas id="c2"></canvas></div></div>
+<div class="panel"><b>Commission rules</b> <span style="color:#666;font-size:13px">(sample values, editable). Estimated cashback = price &times; commission % &times; buyer share %, calculated in code, never by the AI.</span>
+<div id="rules"></div>
+<div style="margin-top:8px">Developer <input id="rd" placeholder="e.g. Bluewater Developments" style="width:210px"> Commission % <input id="rc" type="number" step="0.1" style="width:70px"> Buyer share % <input id="rs" type="number" step="1" style="width:70px"> <button onclick="saveRule()">Save rule</button></div></div>
 <div class="panel"><b>Properties</b> <button class="sec" style="float:right" onclick="clearAll()">Clear all</button><table id="t"></table></div>
 </main>
 <script>
@@ -70,10 +73,23 @@ async function clearAll(){
   const m=document.getElementById('msg');m.className='ok';m.textContent='Cleared '+j.removed+' properties';
   load();
 }
+async function saveRule(){
+  const d=document.getElementById('rd').value.trim(),c=parseFloat(document.getElementById('rc').value),s=parseFloat(document.getElementById('rs').value);
+  const m=document.getElementById('msg');
+  if(!d||isNaN(c)||isNaN(s)){m.className='err';m.textContent='Enter developer, commission % and buyer share %';return}
+  const r=await fetch('/api/rules',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({developer:d,commission_pct:c,buyer_share_pct:s})});
+  const j=await r.json();m.className=r.ok?'ok':'err';m.textContent=r.ok?'Rule saved; cashback estimates updated':(j.detail||'Failed');
+  load();
+}
+async function delRule(id){
+  if(!confirm('Delete this rule? Matching properties will use the default rule.'))return;
+  const r=await fetch('/api/rules/'+id,{method:'DELETE'});const m=document.getElementById('msg');
+  m.className=r.ok?'ok':'err';m.textContent=r.ok?'Rule deleted':'Could not delete';load();
+}
 async function load(){
   const s=await (await fetch('/api/stats')).json(),k=s.kpi;
   document.getElementById('cards').innerHTML=
-   [['Properties',k.properties],['Avg price',money(k.avg_price)],['Avg cashback',money(k.avg_cashback)],['Documents',k.documents],['Failed',k.failed],['Pending review',k.pending_review]]
+   [['Properties',k.properties],['Avg price',money(k.avg_price)],['Avg est. cashback',money(k.avg_cashback)],['Documents',k.documents],['Failed',k.failed],['Pending review',k.pending_review]]
    .map(([a,b])=>`<div class="card">${a}<b>${esc(b)}</b></div>`).join('');
   ch1&&ch1.destroy();ch2&&ch2.destroy();
   ch1=new Chart(c1,{type:'bar',data:{labels:s.by_suburb.map(x=>x.suburb),datasets:[{label:'Avg price (AUD)',data:s.by_suburb.map(x=>x.avg_price),backgroundColor:'#2f6db5'}]}});
@@ -88,8 +104,11 @@ async function load(){
     Suburb <input id="s${x.id}" value="${esc(x.suburb)}">
     <button onclick="resolve(${x.id},true)">Approve</button>
     <button class="bad" onclick="resolve(${x.id},false)">Reject</button></div>`).join('');
+  const rl=await (await fetch('/api/rules')).json();
+  document.getElementById('rules').innerHTML='<table><tr><th>Developer</th><th>Commission %</th><th>Buyer share %</th><th></th></tr>'+
+   rl.map(x=>`<tr><td>${esc(x.developer)}</td><td>${esc(x.commission_pct)}</td><td>${esc(x.buyer_share_pct)}</td><td>${x.developer==='(default)'?'<span style="color:#888">used when no rule matches</span>':`<button class="sec" onclick="delRule(${x.id})">Delete</button>`}</td></tr>`).join('')+'</table>';
   const p=await (await fetch('/api/properties')).json();
-  document.getElementById('t').innerHTML='<tr><th>Address</th><th>Suburb</th><th>Price</th><th>Beds</th><th>Cashback</th><th>Conf.</th><th></th></tr>'+
+  document.getElementById('t').innerHTML='<tr><th>Address</th><th>Suburb</th><th>Price</th><th>Beds</th><th>Est. cashback</th><th>Conf.</th><th></th></tr>'+
    p.map(x=>`<tr><td>${esc(x.address)}</td><td>${esc(x.suburb)}</td><td>${money(x.price_aud)}</td><td>${esc(x.bedrooms)}</td><td>${money(x.cashback_aud)}</td><td>${esc(x.confidence)}</td><td><button class="sec" onclick="removeOne(${x.id})">Remove</button></td></tr>`).join('');
 }
 load();

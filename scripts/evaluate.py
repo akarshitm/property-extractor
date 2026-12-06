@@ -12,15 +12,15 @@ ROOT = Path(__file__).resolve().parent.parent / "sample_pdfs"
 
 GOLDEN = {
  "harbour_view_apt_12.pdf": dict(address="Apartment 12, 88 Wharf Road", suburb="Docklands", developer="Bluewater Developments",
-     price_aud=685000, bedrooms=2, bathrooms=2, completion_date="2027-03-31", cashback_aud=12000),
+     price_aud=685000, bedrooms=2, bathrooms=2, completion_date="2027-03-31"),
  "greenfield_townhouse_4.pdf": dict(address="Lot 4, 21 Orchard Lane", suburb="Tarneit", developer="Oakline Homes",
-     price_aud=749900, bedrooms=3, bathrooms=SKIP, completion_date=SKIP, cashback_aud=9500),   # "2.5 bath", "Q4 2026"
+     price_aud=749900, bedrooms=3, bathrooms=SKIP, completion_date=SKIP),   # "2.5 bath", "Q4 2026"
  "skyline_studio_2205.pdf": dict(address="Unit 2205, 400 Collins Street", suburb="Melbourne", developer="Apex Urban",
-     price_aud=455000, bedrooms=0, bathrooms=1, completion_date="2026-09-15", cashback_aud=6000),
+     price_aud=455000, bedrooms=0, bathrooms=1, completion_date="2026-09-15"),
  "riverside_villa_9.pdf": dict(address="9 Willow Crescent", suburb="Werribee", developer="Riverstone Group",
-     price_aud=892000, bedrooms=4, bathrooms=2, completion_date=SKIP, cashback_aud=None),      # "June 2027"
+     price_aud=892000, bedrooms=4, bathrooms=2, completion_date=SKIP),      # "June 2027"
  "messy_listing_7.pdf": dict(address="7/15 Park St", suburb="Footscray", developer=None,
-     price_aud=520000, bedrooms=2, bathrooms=1, completion_date=None, cashback_aud=None),
+     price_aud=520000, bedrooms=2, bathrooms=1, completion_date=None),
 }
 
 
