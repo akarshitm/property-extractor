@@ -1,8 +1,11 @@
 import io
+import os
+import secrets
 from typing import Optional
 import pdfplumber
 from pydantic import BaseModel
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request
+from fastapi.responses import Response, PlainTextResponse
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
@@ -11,6 +14,34 @@ from . import db
 from .llm import extract_property
 
 app = FastAPI(title="Property Brochure Extractor")
+
+# Optional protection for public deployments. If APP_PASSWORD is set, every route
+# except /healthz needs HTTP Basic auth (browser shows a login box; any username works).
+APP_PASSWORD = os.getenv("APP_PASSWORD")
+MAX_UPLOADS_PER_DAY = int(os.getenv("MAX_UPLOADS_PER_DAY", "50"))   # caps LLM spend
+
+
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    if APP_PASSWORD and request.url.path != "/healthz":
+        import base64
+        header = request.headers.get("authorization", "")
+        ok = False
+        if header.lower().startswith("basic "):
+            try:
+                _, _, given = base64.b64decode(header[6:]).decode().partition(":")
+                ok = secrets.compare_digest(given.encode(), APP_PASSWORD.encode())
+            except Exception:
+                ok = False
+        if not ok:
+            return Response("Authentication required", status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="Property Extractor"'})
+    return await call_next(request)
+
+
+@app.get("/healthz")
+def healthz():
+    return PlainTextResponse("ok")
 STATIC = Path(__file__).parent / "static"
 MAX_BYTES = 10 * 1024 * 1024
 LOW_CONFIDENCE = 0.8
@@ -53,6 +84,8 @@ def pdf_to_text(data: bytes) -> str:
 async def upload(file: UploadFile = File(...)):
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF files are accepted")
+    if db.uploads_today() >= MAX_UPLOADS_PER_DAY:
+        raise HTTPException(429, "Daily upload limit reached. Try again tomorrow.")
     data = await file.read()
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "File too large (10 MB max)")
