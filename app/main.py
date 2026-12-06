@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 
 from . import db
+from .seed import seed_if_empty
 from .llm import extract_property
 
 app = FastAPI(title="Property Brochure Extractor")
@@ -73,6 +74,7 @@ class ReviewEdit(BaseModel):
 @app.on_event("startup")
 def startup():
     db.init_db()
+    seed_if_empty()
 
 
 def pdf_to_text(data: bytes) -> str:

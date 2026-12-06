@@ -1,3 +1,13 @@
+---
+title: Property Extractor
+emoji: 🏠
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # Property Brochure Extractor
 
 Upload a property brochure PDF. An LLM extracts the details as validated JSON, they are saved to a database, and a dashboard shows live totals.
